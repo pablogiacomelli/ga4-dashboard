@@ -38,7 +38,7 @@ a { color: var(--accent); }
 .sec-title { font-family: var(--font-display); font-size: 1.5rem; font-weight: 300; display: flex; align-items: center; gap: 10px; }
 .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
 .sec-meta { font-family: var(--font-mono); font-size: 11px; color: var(--text3); letter-spacing: 0.05em; }
-.kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1rem; margin-bottom: 1rem; }
+.kpis { display: grid; grid-template-columns: repeat(5, 1fr); gap: 1rem; margin-bottom: 1rem; }
 .kpi { background: var(--bg2); border: 1px solid var(--border); border-radius: 6px; padding: 1.1rem 1.25rem; min-width: 0; }
 .kpi-label { font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.08em; color: var(--text3); text-transform: uppercase; margin-bottom: 8px; }
 .kpi-value { font-family: var(--font-display); font-size: 2rem; font-weight: 300; line-height: 1; }
@@ -75,6 +75,7 @@ td .sem { display: inline-block; width: 8px; height: 8px; border-radius: 50%; ma
   .site-header, .main, .site-footer { padding-left: 1.25rem; padding-right: 1.25rem; }
   .grid2 { grid-template-columns: 1fr; }
   .kpis { grid-template-columns: repeat(2, 1fr); }
+  .kpis .kpi:last-child:nth-child(odd) { grid-column: 1 / -1; }
   .kpi-value { font-size: 1.6rem; }
 }
 @media (max-width: 380px) { .kpis { grid-template-columns: 1fr; } .chart { height: 200px; } }
@@ -172,7 +173,7 @@ td .sem { display: inline-block; width: 8px; height: 8px; border-radius: 50%; ma
 
   <div class="note">
     <p><b>Números de cabecera y tablas:</b> últimos 7 días cerrados (hasta ayer), atribución configurada en la cuenta de Meta, montos en U$D.</p>
-    <p><b>Gráficas:</b> semanas cerradas de lunes a domingo, mismo origen. Umbrales: ROAS del motor 5,0x · alerta de frecuencia 3,5 · CPA excelente ≤ 7, aceptable ≤ 12.</p>
+    <p><b>Gráficas:</b> semanas cerradas de lunes a domingo, mismo origen. Umbrales: ROAS del motor 5,0x (= gasto x conversión 20%) · alerta de frecuencia 3,5 · CPA excelente ≤ 7, aceptable ≤ 12.</p>
   </div>
 </main>
 
@@ -201,11 +202,14 @@ async function postJSON(url, body) {
 
 function kpis(id, b, extra) {
   const roasCls = b.roas == null ? '' : (b.roas >= 5 ? 'style="color:var(--good)"' : 'style="color:var(--bad)"');
+  const gxc = (b.roas && b.gasto != null) ? 100 / b.roas : null;
   document.getElementById(id).innerHTML = [
     ['Gasto', usd(b.gasto), extra.gasto || ''],
     ['Compras', ni(b.compras), extra.compras || ''],
     ['Costo por compra', usd(b.cpa), extra.cpa || ''],
-    ['ROAS', b.roas == null ? '—' : '<span ' + roasCls + '>' + nf(b.roas) + 'x</span>', extra.roas || 'umbral del motor 5,0x']
+    ['ROAS', b.roas == null ? '—' : '<span ' + roasCls + '>' + nf(b.roas) + 'x</span>', extra.roas || 'umbral del motor 5,0x'],
+    // Gasto x conversion = gasto / valor de compras (= 1 / ROAS). Misma metrica personalizada que en Ads Manager.
+    ['Gasto x conversión', gxc == null ? '—' : '<span ' + roasCls + '>' + nf(gxc, 1) + '%</span>', gxc == null ? '' : 'valor de compras ' + usd(b.gasto * b.roas) + ' · tope 20%']
   ].map(([l, v, s]) => `<div class="kpi"><div class="kpi-label">${l}</div><div class="kpi-value">${v}</div><div class="kpi-sub">${s}</div></div>`).join('');
 }
 
