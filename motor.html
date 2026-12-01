@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- MAHRA · Informe del motor de conversion (Advantage+ + Remarketing). Build 2026-09-25.
+<!-- MAHRA · Informe del motor de conversion (Advantage+ + Remarketing). Build 2026-11-30 (selector de periodo).
      Datos: n8n VPS, webhooks reporte-motor (ultimos 7 dias) y dashboard-semanal (historico lun-dom). -->
 <html lang="es">
 <head>
@@ -33,6 +33,13 @@ a { color: var(--accent); }
 .main { padding: 2rem 2.5rem 3rem; max-width: 1300px; margin: 0 auto; }
 .status { font-family: var(--font-mono); font-size: 11px; color: var(--text3); padding: 8px 14px; background: var(--bg2); border: 1px solid var(--border); border-radius: 4px; margin-bottom: 2rem; }
 .status.err { color: var(--bad); border-color: rgba(230,103,103,0.35); }
+.periodo-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: -1rem 0 2rem; }
+.periodo-bar .lbl { font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.08em; color: var(--text3); text-transform: uppercase; margin-right: 4px; }
+.pbtn { font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.04em; padding: 7px 12px; border-radius: 4px; border: 1px solid var(--border2); background: var(--bg2); color: var(--text2); cursor: pointer; }
+.pbtn:hover { border-color: var(--accent); color: var(--accent); }
+.pbtn.on { border-color: var(--accent); color: var(--bg); background: var(--accent); }
+.periodo-bar input[type=date] { font-family: var(--font-mono); font-size: 11px; padding: 6px 8px; border-radius: 4px; border: 1px solid var(--border2); background: var(--bg2); color: var(--text); color-scheme: dark; }
+.periodo-bar .sep { color: var(--text3); font-size: 11px; }
 .sec { margin-bottom: 3rem; }
 .sec-head { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; flex-wrap: wrap; margin-bottom: 1rem; padding-bottom: 0.75rem; border-bottom: 1px solid var(--border); }
 .sec-title { font-family: var(--font-display); font-size: 1.5rem; font-weight: 300; display: flex; align-items: center; gap: 10px; }
@@ -93,6 +100,16 @@ td .sem { display: inline-block; width: 8px; height: 8px; border-radius: 50%; ma
 
 <main class="main">
   <div class="status" id="status">Cargando informe…</div>
+
+  <div class="periodo-bar" id="periodo-bar">
+    <span class="lbl">Período</span>
+    <button class="pbtn" data-p="7d">Últimos 7 días</button>
+    <button class="pbtn" data-p="30d">Últimos 30 días</button>
+    <button class="pbtn" data-p="mes">Este mes</button>
+    <button class="pbtn" data-p="mesant">Mes anterior</button>
+    <input type="date" id="f-desde" aria-label="Desde"><span class="sep">al</span><input type="date" id="f-hasta" aria-label="Hasta">
+    <button class="pbtn" id="f-ver">Ver</button>
+  </div>
 
   <section class="sec" id="sec-motor">
     <div class="sec-head">
@@ -172,7 +189,7 @@ td .sem { display: inline-block; width: 8px; height: 8px; border-radius: 50%; ma
   </section>
 
   <div class="note">
-    <p><b>Números de cabecera y tablas:</b> últimos 7 días cerrados (hasta ayer), atribución configurada en la cuenta de Meta, montos en U$D.</p>
+    <p><b>Números de cabecera y tablas:</b> el período elegido arriba (por defecto, últimos 7 días cerrados hasta ayer), atribución configurada en la cuenta de Meta, montos en U$D. Si el período incluye hoy, el día de hoy está incompleto. En períodos largos la frecuencia se acumula, así que la alerta de 3,5 está pensada para 7 días.</p>
     <p><b>Gráficas:</b> semanas cerradas de lunes a domingo, mismo origen. Umbrales: ROAS del motor 5,0x (= gasto x conversión 20%) · alerta de frecuencia 3,5 · CPA excelente ≤ 7, aceptable ≤ 12.</p>
   </div>
 </main>
@@ -310,13 +327,58 @@ function graficas(serie) {
   document.getElementById('r-remarketing-cpa').innerHTML = contexto(cpa.remarketing, fu, true);
 }
 
-async function cargar() {
+// ---- Selector de periodo (cabecera y tablas). Las graficas semanales no cambian. ----
+const isoLocal = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+function rangoPreset(p) {
+  const hoy = new Date(); hoy.setHours(12, 0, 0, 0);
+  const dia = n => { const d = new Date(hoy); d.setDate(d.getDate() + n); return d; };
+  if (p === '30d') return { desde: isoLocal(dia(-30)), hasta: isoLocal(dia(-1)) };
+  if (p === 'mes') return { desde: isoLocal(new Date(hoy.getFullYear(), hoy.getMonth(), 1)), hasta: isoLocal(hoy) };
+  if (p === 'mesant') return { desde: isoLocal(new Date(hoy.getFullYear(), hoy.getMonth() - 1, 1)), hasta: isoLocal(new Date(hoy.getFullYear(), hoy.getMonth(), 0)) };
+  return null; // 7d: el webhook usa su default (ultimos 7 dias cerrados)
+}
+let periodoSel = { p: '7d', rango: null };
+function etiquetaPeriodo(r) {
+  const tramo = fecha(r.desde).toUpperCase() + ' AL ' + fecha(r.hasta).toUpperCase();
+  const nombres = { '7d': 'ÚLTIMOS 7 DÍAS', '30d': 'ÚLTIMOS 30 DÍAS', mes: 'ESTE MES', mesant: 'MES ANTERIOR' };
+  return (nombres[periodoSel.p] || (r.dias + ' DÍAS')) + ' · ' + tramo;
+}
+function marcarBotones() {
+  document.querySelectorAll('#periodo-bar .pbtn[data-p]').forEach(b => b.classList.toggle('on', b.dataset.p === periodoSel.p));
+}
+
+async function cargarReporte() {
+  const body = periodoSel.rango ? { desde: periodoSel.rango.desde, hasta: periodoSel.rango.hasta } : {};
+  const d = await postJSON(REPORTE_WEBHOOK, body);
+  document.getElementById('periodo').textContent = etiquetaPeriodo(d.rango);
+  document.getElementById('f-desde').value = d.rango.desde;
+  document.getElementById('f-hasta').value = d.rango.hasta;
+  return d;
+}
+
+function aplicarPeriodo(p, rango) {
+  periodoSel = { p, rango };
+  marcarBotones();
+  try { const u = new URL(location.href); if (rango) { u.searchParams.set('desde', rango.desde); u.searchParams.set('hasta', rango.hasta); } else { u.searchParams.delete('desde'); u.searchParams.delete('hasta'); } history.replaceState(null, '', u); } catch (e) {}
   const st = document.getElementById('status');
-  const [rep, sem] = await Promise.allSettled([postJSON(REPORTE_WEBHOOK, {}), postJSON(SEMANAL_WEBHOOK, { semanas: SEMANAS })]);
-  const errores = [];
-  if (rep.status === 'fulfilled') {
-    const d = rep.value;
-    document.getElementById('periodo').textContent = 'ÚLTIMOS 7 DÍAS · ' + fecha(d.rango.desde).toUpperCase() + ' AL ' + fecha(d.rango.hasta).toUpperCase();
+  st.className = 'status'; st.textContent = 'Cargando período…';
+  cargarReporte().then(d => { pintarReporte(d); st.textContent = 'Actualizado ' + new Date().toLocaleString('es-AR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) + ' · ' + d.rango.dias + ' días · gráficas: últimas ' + SEMANAS + ' semanas cerradas'; })
+    .catch(e => { st.className = 'status err'; st.textContent = 'No se pudo cargar el período: ' + e.message; });
+}
+
+function initPeriodo() {
+  document.querySelectorAll('#periodo-bar .pbtn[data-p]').forEach(b => b.addEventListener('click', () => aplicarPeriodo(b.dataset.p, rangoPreset(b.dataset.p))));
+  document.getElementById('f-ver').addEventListener('click', () => {
+    const desde = document.getElementById('f-desde').value, hasta = document.getElementById('f-hasta').value;
+    if (!desde || !hasta) return;
+    aplicarPeriodo('custom', desde <= hasta ? { desde, hasta } : { desde: hasta, hasta: desde });
+  });
+  const q = new URLSearchParams(location.search), qd = q.get('desde'), qh = q.get('hasta');
+  if (qd && qh && /^\d{4}-\d{2}-\d{2}$/.test(qd) && /^\d{4}-\d{2}-\d{2}$/.test(qh)) periodoSel = { p: 'custom', rango: { desde: qd, hasta: qh } };
+  marcarBotones();
+}
+
+function pintarReporte(d) {
     const m = d.motor;
     kpis('k-motor', m, { gasto: 'Advantage+ ' + usd(d.advantage.gasto) + ' · Rem. ' + usd(d.remarketing.gasto), compras: m.participacion_compras_remarketing == null ? '' : 'Remarketing cerró el ' + nf(m.participacion_compras_remarketing, 0) + '%' });
     pills('p-motor', [
@@ -325,13 +387,23 @@ async function cargar() {
     ]);
     bloqueCampana('advantage', d.advantage);
     bloqueCampana('remarketing', d.remarketing);
-  } else errores.push('informe de 7 días: ' + rep.reason.message);
+}
+
+async function cargar() {
+  initPeriodo();
+  const st = document.getElementById('status');
+  const [rep, sem] = await Promise.allSettled([cargarReporte(), postJSON(SEMANAL_WEBHOOK, { semanas: SEMANAS })]);
+  const errores = [];
+  if (rep.status === 'fulfilled') {
+    const d = rep.value;
+    pintarReporte(d);
+  } else errores.push('informe del período: ' + rep.reason.message);
   if (sem.status === 'fulfilled') graficas(sem.value.serie || []);
   else errores.push('histórico semanal: ' + sem.reason.message);
   const ahora = new Date().toLocaleString('es-AR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
   document.getElementById('footer-time').textContent = ahora;
   if (errores.length) { st.className = 'status err'; st.textContent = 'No se pudo cargar: ' + errores.join(' · '); }
-  else st.textContent = 'Actualizado ' + ahora + ' · datos en vivo de Meta Ads · gráficas: últimas ' + SEMANAS + ' semanas cerradas';
+  else st.textContent = 'Actualizado ' + ahora + ' · datos en vivo de Meta Ads · ' + (rep.value.rango.dias) + ' días · gráficas: últimas ' + SEMANAS + ' semanas cerradas';
 }
 window.addEventListener('load', cargar);
 </script>
